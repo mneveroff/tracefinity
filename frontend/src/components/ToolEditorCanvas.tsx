@@ -28,6 +28,7 @@ interface Props {
   zoom: number
 
   // polygon
+  fitTrace?: Point[]
   displayPoints: Point[]
   smoothed: boolean
   interiorRings?: Point[][]
@@ -59,7 +60,7 @@ export function ToolEditorCanvas({
   svgRef, zvbX, zvbY, zvbW, zvbH, isCutoutMode,
   handleBackgroundClick, handleSvgMouseDown,
   gridMinX, gridMaxX, gridMinY, gridMaxY, gridStep, zoom,
-  displayPoints, smoothed, interiorRings,
+  fitTrace, displayPoints, smoothed, interiorRings,
   points, editMode, selection,
   handleEdgeClick, handleVertexMouseDown,
   displayHoles, handleHoleMouseDown, handleResizeMouseDown, handleHoleRotateMouseDown,
@@ -148,6 +149,12 @@ export function ToolEditorCanvas({
             strokeWidth={(sourceImage ? 2.5 : 2) / zoom}
           />
 
+          {fitTrace && (
+            <path d={polygonPathData(fitTrace, [], DISPLAY_SCALE)} fill="none"
+              stroke="var(--color-accent)" strokeWidth={2 / zoom}
+              strokeDasharray={`${5 / zoom} ${4 / zoom}`} pointerEvents="none" />
+          )}
+
           {/* symmetry axis */}
           {symmetryAxis && (() => {
             const ds = DISPLAY_SCALE
@@ -219,12 +226,13 @@ export function ToolEditorCanvas({
           })}
 
           {/* vertex handles (hidden when smoothed) */}
-          {!smoothed && (editMode === 'select' || editMode === 'add-vertex' || editMode === 'delete-vertex') && displayPoints.map((p, idx) => (
+          {!fitTrace && !smoothed && (editMode === 'select' || editMode === 'add-vertex' || editMode === 'delete-vertex') && displayPoints.map((p, idx) => (
             <circle
               key={`v-${idx}`}
               cx={p.x * DISPLAY_SCALE}
               cy={p.y * DISPLAY_SCALE}
               r={8 / zoom}
+              fillOpacity={selection?.type === 'vertex' && selection.pointIdx === idx ? 0.85 : 0.38}
               fill={editMode === 'delete-vertex' ? 'rgb(239, 68, 68)' : selection?.type === 'vertex' && selection.pointIdx === idx ? 'rgb(72, 168, 214)' : '#1e293b'}
               stroke={editMode === 'delete-vertex' ? 'rgb(185, 28, 28)' : 'rgb(72, 168, 214)'}
               strokeWidth={2 / zoom}
@@ -235,7 +243,7 @@ export function ToolEditorCanvas({
           ))}
 
           {/* bounding box with corner rotation zones */}
-          {editMode === 'select' && displayPoints.length > 0 && (() => {
+          {!fitTrace && editMode === 'select' && displayPoints.length > 0 && (() => {
             const s = zvbW / 800
             const pad = 8 * s
             let bMinX = Infinity, bMinY = Infinity, bMaxX = -Infinity, bMaxY = -Infinity
@@ -298,7 +306,7 @@ export function ToolEditorCanvas({
           <CutoutOverlay
             holes={displayHoles}
             zoom={zoom}
-            interactive
+            interactive={!fitTrace}
             selectedId={selection?.type === 'hole' ? selection.holeId : undefined}
             editMode={editMode}
             onMouseDown={(id, e) => { e.stopPropagation(); handleHoleMouseDown(id)(e) }}

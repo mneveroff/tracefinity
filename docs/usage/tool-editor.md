@@ -46,6 +46,27 @@ not change which outline bins and exports use.
 Use the separate **Output: Smooth/Accurate** button to choose which outline is
 used for bins and SVG exports. This preference is saved with the tool.
 
+## Fit shape
+
+Choose **Fit shape** next to **Auto** to preview a rectangle around the current
+outline. The dashed line shows the trace used for the fit. Turn off Mirror
+first if it is active.
+
+- **Auto-align** finds the enclosing rectangle with the smallest area and turns
+  the tool to the closest horizontal or vertical alignment. Switch it off to
+  fit the current axes instead.
+- **Corner radius** rounds all four corners. Set it to zero for square corners.
+  The fit expands just enough on all sides to keep the corners outside the
+  trace. The preview reports that extra space.
+- **Padding per side** adds space to the tool itself. Leave it at zero to
+  control the printing allowance with the bin's Clearance setting.
+
+**Apply fit** saves the new editable outline with Accurate output. It rotates
+the photo, interior rings and cutouts with the tool. Bins using this tool pick
+up the change when reopened. Use **Cancel** or Escape to discard the preview,
+or Undo to reverse an applied fit during the editing session. Each fit starts
+from the current outline, so undo the last fit before trying different padding.
+
 ## Transforms
 
 - Rotate 90 degrees clockwise or anticlockwise.

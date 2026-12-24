@@ -14,6 +14,8 @@ import {
 import { DISPLAY_SCALE, SNAP_GRID, ZOOM_FACTOR, OUTLINE_SIZE_MIN, OUTLINE_SIZE_MAX } from '@/lib/constants'
 import { cutoutShapeLabel, isRectangularCutout, resizeRectCutout, resizeRoundCutout } from '@/lib/cutouts'
 import { useHistory } from '@/hooks/useHistory'
+import { fitFrame, fitRectangle, type FitOptions } from '@/lib/rectangleFit'
+import { RectangleFitControls } from '@/components/RectangleFitControls'
 import { ToolEditorToolbar } from '@/components/ToolEditorToolbar'
 import { ToolEditorCanvas } from '@/components/ToolEditorCanvas'
 import type { EditMode, Selection } from '@/components/ToolEditorToolbar'
@@ -25,6 +27,8 @@ interface Props {
   fingerHoles: FingerHole[]
   interiorRings?: Point[][]
   smoothed: boolean
+  preserveOutline?: boolean
+  onPreserveOutlineChange?: (value: boolean) => void
   smoothLevel: number
   sourceImageContext?: ToolImageContext | null
   showSourceImage?: boolean
@@ -60,12 +64,15 @@ interface HistoryEntry {
   imageTransform: AffineMatrix | null
   detailBase: Point[]
   detailLevel: number
+  smoothed: boolean
+  preserveOutline: boolean
 }
 
-export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoothLevel, sourceImageContext, showSourceImage = false, onShowSourceImageChange, sourceImageOpacity = 0.45, onSourceImageOpacityChange, onImageTransformChange, onPointsChange, onFingerHolesChange, onSmoothedChange, onSmoothLevelChange, onInteriorRingsChange, onAutoRotate, autoRotating }: Props) {
+export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, preserveOutline = false, onPreserveOutlineChange, smoothLevel, sourceImageContext, showSourceImage = false, onShowSourceImageChange, sourceImageOpacity = 0.45, onSourceImageOpacityChange, onImageTransformChange, onPointsChange, onFingerHolesChange, onSmoothedChange, onSmoothLevelChange, onInteriorRingsChange, onAutoRotate, autoRotating }: Props) {
   const svgRef = useRef<SVGSVGElement>(null)
   const [selection, setSelection] = useState<Selection>(null)
   const [editMode, setEditMode] = useState<EditMode>('select')
+  const [fitOptions, setFitOptions] = useState<FitOptions | null>(null)
   const [previewSmoothed, setPreviewSmoothed] = useState(false)
   const [dragging, setDragging] = useState<DragState>(null)
   // off by default: outline vertices carry the traced size, a 5mm lattice
@@ -99,6 +106,9 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
 
   // undo/redo
   const historyOnChange = useCallback((entry: HistoryEntry) => {
+    setFitOptions(null)
+    if (entry.smoothed !== smoothed) onSmoothedChange(entry.smoothed)
+    if (entry.preserveOutline !== preserveOutline) onPreserveOutlineChange?.(entry.preserveOutline)
     baseRef.current = entry.detailBase
     simplifyLevelRef.current = entry.detailLevel
     setSimplifyLevel(entry.detailLevel)
@@ -111,45 +121,78 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
       imageTransformRef.current = entry.imageTransform
       onImageTransformRef.current?.(entry.imageTransform)
     }
-  }, [onPointsChange, onFingerHolesChange, onInteriorRingsChange])
+  }, [onPointsChange, onFingerHolesChange, onInteriorRingsChange, smoothed, preserveOutline, onSmoothedChange, onPreserveOutlineChange])
 
-  const currentRings = interiorRings ?? []
+  const currentRings = useMemo(() => interiorRings ?? [], [interiorRings])
 
   const { set: pushEntry, undo: handleUndo, redo: handleRedo, canUndo, canRedo } = useHistory<HistoryEntry>(
     { points, fingerHoles, interiorRings: currentRings, imageTransform: sourceImageContext?.transform ?? null,
-      detailBase: points, detailLevel: 1 },
+      detailBase: points, detailLevel: 1, smoothed, preserveOutline },
     historyOnChange
   )
 
   // every entry snapshots the photo transform alongside the geometry;
   // rotate/flip pass their post-op transform explicitly
   const pushHistory = useCallback(
-    (entry: Omit<HistoryEntry, 'imageTransform' | 'detailBase' | 'detailLevel'>,
+    (entry: Omit<HistoryEntry, 'imageTransform' | 'detailBase' | 'detailLevel' | 'smoothed' | 'preserveOutline'>,
       imageTransform: AffineMatrix | null = imageTransformRef.current,
-      detailBase?: Point[]) => {
+      detailBase?: Point[],
+      output = { smoothed, preserveOutline }) => {
       const outlineChanged = entry.points !== pointsRef.current
       const nextBase = detailBase ?? (outlineChanged ? entry.points : baseRef.current ?? entry.points)
       const nextLevel = detailBase !== undefined || !outlineChanged ? simplifyLevelRef.current : 1
       baseRef.current = nextBase
       simplifyLevelRef.current = nextLevel
       setSimplifyLevel(nextLevel)
-      pushEntry({ ...entry, imageTransform, detailBase: nextBase, detailLevel: nextLevel })
+      pushEntry({ ...entry, ...output, imageTransform, detailBase: nextBase, detailLevel: nextLevel })
     },
-    [pushEntry]
+    [pushEntry, smoothed, preserveOutline]
   )
+
+  const align = fitOptions?.align
+  const frame = useMemo(() => align === undefined ? null : fitFrame(points, align), [points, align])
+  const fit = frame && fitOptions ? fitRectangle(frame, fitOptions) : null
+  const rotated = frame && rotateGeometry(points, fingerHoles, currentRings, frame.angle, frame.center)
+  const fitTransform = frame && sourceImageContext
+    ? rotateAround(sourceImageContext.transform, frame.angle * Math.PI / 180, frame.center.x, frame.center.y)
+    : null
+
+  const startFit = () => {
+    setEditMode('select')
+    setSelection(null)
+    setCutoutOpen(false)
+    setFitOptions({ align: true, radius: 1.5, padding: 0 })
+  }
+
+  const applyFit = () => {
+    if (!fit || !rotated) return
+    const geometry = { ...rotated, points: fit.points }
+    pushHistory(geometry, fitTransform, undefined, { smoothed: false, preserveOutline: true })
+    onPointsChange(fit.points)
+    onFingerHolesChange(rotated.fingerHoles)
+    onInteriorRingsChange?.(rotated.interiorRings)
+    if (fitTransform) {
+      imageTransformRef.current = fitTransform
+      onImageTransformChange?.(fitTransform)
+    }
+    onSmoothedChange(false)
+    onPreserveOutlineChange?.(true)
+    setPreviewSmoothed(false)
+    setFitOptions(null)
+  }
 
   // local drag state: renders locally during drag, flushes to parent on mouseup
   const [dragPoints, setDragPoints] = useState<Point[] | null>(null)
   const [dragHoles, setDragHoles] = useState<FingerHole[] | null>(null)
   const [dragRings, setDragRings] = useState<Point[][] | null>(null)
   const rawDisplayPoints = dragPoints ?? points
-  const displayHoles = dragHoles ?? fingerHoles
-  const displayRings = dragRings ?? currentRings
+  const displayHoles = rotated?.fingerHoles ?? dragHoles ?? fingerHoles
+  const displayRings = rotated?.interiorRings ?? dragRings ?? currentRings
   const smoothedPoints = useMemo(() => {
     if (!previewSmoothed || rawDisplayPoints.length <= 3) return null
     return simplifyPolygon(rawDisplayPoints, smoothEpsilon(smoothLevel))
   }, [previewSmoothed, smoothLevel, rawDisplayPoints])
-  const displayPoints = previewSmoothed && smoothedPoints ? smoothedPoints : rawDisplayPoints
+  const displayPoints = fit?.points ?? smoothedPoints ?? rawDisplayPoints
 
   // refs for stale closure avoidance
   const holesRef = useRef(fingerHoles)
@@ -181,13 +224,13 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
   const bounds = (() => {
     if (points.length === 0) return { minX: -50, minY: -50, maxX: 50, maxY: 50 }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
-    for (const p of points) {
+    for (const p of fit?.points ?? points) {
       minX = Math.min(minX, p.x)
       minY = Math.min(minY, p.y)
       maxX = Math.max(maxX, p.x)
       maxY = Math.max(maxY, p.y)
     }
-    for (const fh of fingerHoles) {
+    for (const fh of rotated?.fingerHoles ?? fingerHoles) {
       const r = isRectangularCutout(fh.shape) ? Math.max(fh.width || 0, fh.height || 0) / 2 : fh.radius
       minX = Math.min(minX, fh.x - r)
       minY = Math.min(minY, fh.y - r)
@@ -867,7 +910,8 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
         gridStep={gridStep}
         zoom={zoom}
         displayPoints={displayPoints}
-        smoothed={previewSmoothed}
+        smoothed={!fit && previewSmoothed}
+        fitTrace={frame?.trace}
         interiorRings={displayRings}
         points={points}
         editMode={editMode}
@@ -880,7 +924,7 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
         handleHoleRotateMouseDown={handleHoleRotateMouseDown}
         handleRotatePolygonMouseDown={handleRotatePolygonMouseDown}
         onRingClick={handleFillRing}
-        sourceImageContext={sourceImageContext}
+        sourceImageContext={fitTransform && sourceImageContext ? { ...sourceImageContext, transform: fitTransform } : sourceImageContext}
         showSourceImage={showSourceImage}
         sourceImageOpacity={sourceImageOpacity}
         symmetryAxis={mirrorMode ? symmetryAxis : null}
@@ -891,16 +935,24 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
           breadcrumb / projects panels (left-[330px]) so it never overlaps and
           intercepts their clicks. The band is click-through; only the panel
           itself catches pointer events. */}
-      <div className="absolute top-3.5 left-[330px] right-3.5 z-20 flex justify-center pointer-events-none">
-        <div className="glass-toolbar px-2 py-1 max-w-full pointer-events-auto">
-        <ToolEditorToolbar
+      <div className="absolute top-28 left-3.5 md:top-3.5 md:left-[330px] right-3.5 z-20 flex justify-center pointer-events-none">
+        <div className="glass-toolbar px-2 py-1 max-w-full max-md:max-h-[32vh] max-md:overflow-y-auto pointer-events-auto">
+        {fitOptions ? (
+          <RectangleFitControls options={fitOptions} frame={frame} fit={fit}
+            onChange={setFitOptions} cancel={() => setFitOptions(null)} apply={applyFit} />
+        ) : <ToolEditorToolbar
+          onFit={startFit}
           editMode={editMode}
           setEditMode={setEditMode}
           previewSmoothed={previewSmoothed}
           setPreviewSmoothed={setPreviewSmoothed}
           outputSmoothed={smoothed}
           smoothLevel={smoothLevel}
-          onOutputSmoothedChange={onSmoothedChange}
+          onOutputSmoothedChange={value => {
+            pushHistory({ points, fingerHoles, interiorRings: currentRings }, imageTransformRef.current,
+              undefined, { smoothed: value, preserveOutline })
+            onSmoothedChange(value)
+          }}
           onSmoothLevelChange={onSmoothLevelChange}
           snapEnabled={snapEnabled}
           setSnapEnabled={setSnapEnabled}
@@ -937,7 +989,7 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
           onAutoRotate={handleAutoRotateWrapped}
           autoRotating={autoRotating}
           hasInteriorRings={currentRings.length > 0}
-        />
+        />}
         </div>
       </div>
 
@@ -966,7 +1018,7 @@ export function ToolEditor({ points, fingerHoles, interiorRings, smoothed, smoot
 
       {/* floating info pill: bottom left */}
       <div className="absolute bottom-3.5 left-3.5 z-20 glass-toolbar px-3 py-1.5 text-[11px] text-text-secondary">
-        {displayPoints.length} vertices{previewSmoothed ? ` (${points.length} raw)` : ''}, {displayHoles.length} cutout{displayHoles.length !== 1 ? 's' : ''}
+        {displayPoints.length} vertices{!fit && previewSmoothed ? ` (${points.length} raw)` : ''}, {displayHoles.length} cutout{displayHoles.length !== 1 ? 's' : ''}
         {' \u00b7 '}
         {((bounds.maxX - bounds.minX)).toFixed(1)}&times;{((bounds.maxY - bounds.minY)).toFixed(1)} mm
       </div>

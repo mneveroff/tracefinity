@@ -69,6 +69,7 @@ export default function ToolPage() {
         finger_holes: tool.finger_holes,
         interior_rings: tool.interior_rings,
         smoothed: tool.smoothed,
+        preserve_outline: tool.preserve_outline,
         smooth_level: tool.smooth_level,
         ...(tool.image_context ? { source_image_transform: tool.image_context.transform } : {}),
       })
@@ -205,6 +206,8 @@ export default function ToolPage() {
         fingerHoles={tool.finger_holes}
         interiorRings={tool.interior_rings}
         smoothed={tool.smoothed}
+        preserveOutline={tool.preserve_outline}
+        onPreserveOutlineChange={preserve_outline => setTool(prev => prev && { ...prev, preserve_outline })}
         smoothLevel={tool.smooth_level}
         sourceImageContext={sourceImageContext}
         showSourceImage={showSourceImage}

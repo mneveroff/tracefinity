@@ -140,3 +140,13 @@ class TestPrepareForGeneration:
         worst = _min_clearance(SP(raw), smoothed)
         # old diag-scaled epsilon (1.5mm) gave ~-2.9mm here; absolute 0.9mm caps it
         assert worst >= -2.0, f"smoothing erosion too deep: {worst:.3f}mm"
+
+
+def test_fitted_arc_keeps_its_vertices_before_clearance():
+    points = [(0, 0), (39, 0), (39.38, .08), (39.7, .3), (39.92, .62), (40, 1), (40, 9), (39.7, 9.7), (39, 10), (0, 10)]
+    shape = ScaledPolygon("fit", points, "fit")
+    scaler = PolygonScaler()
+    assert scaler.prepare_for_generation(shape, 0, False).points_mm != points
+    assert scaler.prepare_for_generation(shape, 0, False, preserve_outline=True).points_mm == points
+    cut = scaler.prepare_for_generation(shape, .5, False, preserve_outline=True)
+    assert SP(cut.points_mm).exterior.distance(SP(points)) == pytest.approx(.5)
