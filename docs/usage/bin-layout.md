@@ -78,6 +78,8 @@ The sidebar controls all bin parameters:
 | Magnet holes | Holes in the base for magnets. Configurable diameter and depth. |
 | Corners only | Place magnet holes at the four outer corners only. |
 | Stacking lip | Raised rim for stacking bins. |
+| Raise Lip | Raise the perimeter by 7 mm per unit above the pocket surface. |
+| Rounded end cutouts | Open the front and back of a raised rim. The rounded shoulders leave the corners and side rails in place. Available with partial bins off. |
 | Contrast Insert | Generates a separate insert STL for two-colour printing. |
 | Insert Height | Thickness of the insert piece. |
 | Bed Size | Print bed dimension. Bins exceeding this are split automatically. |

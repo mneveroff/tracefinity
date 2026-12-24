@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 from app.constants import GF_GRID
 
 # Bump when geometry changes so saved previews and exports regenerate.
-STL_GEOMETRY_VERSION = 2
+STL_GEOMETRY_VERSION = 4
 
 GF_HALF_GRID = GF_GRID / 2  # 21mm
 GF_HEIGHT_UNIT = 7.0
@@ -47,14 +47,16 @@ TEXT_DPI = 200          # pixels per inch for text rendering
 
 # ── geometry helpers ─────────────────────────────────────────────────────────
 
-def _rounded_rect_pts(w: float, h: float, r: float, segs: int = CIRCLE_SEGS) -> np.ndarray:
+def _rounded_rect_pts(w: float, h: float, r: float, segs: int = CIRCLE_SEGS, *, straight_sides: bool = False) -> np.ndarray:
     """CCW polygon for a w×h rectangle with corner radius r, centred at origin."""
     n = max(3, segs // 4)
     cx, cy = w / 2 - r, h / 2 - r
     pts = []
     for i, (ox, oy) in enumerate([(-cx, -cy), (cx, -cy), (cx, cy), (-cx, cy)]):
         base = i * math.pi / 2 + math.pi
-        for j in range(n):
+        # Include the end tangent so full-width pockets meet a parallel
+        # rail. Keep the original sampling for existing bin profiles.
+        for j in range(n + int(straight_sides)):
             a = base + j * (math.pi / 2) / n
             pts.append((ox + r * math.cos(a), oy + r * math.sin(a)))
     return np.array(pts, dtype=np.float64)
@@ -112,7 +114,7 @@ def _build_base_unit(outer_w: float, outer_h: float):
     return mf.Manifold.batch_boolean([l0, l1, l2], mf.OpType.Add)
 
 
-def _build_stacking_lip_notch(outer_w: float, outer_h: float):
+def _build_stacking_lip_notch(outer_w: float, outer_h: float, *, straight_sides: bool = False):
     """
     Inner notch solid to subtract from the stacking lip.
     Built in notch-local coords where z=0 is the bottom of the notch
@@ -135,7 +137,7 @@ def _build_stacking_lip_notch(outer_w: float, outer_h: float):
     nh_mid = outer_h - 2 * LIP_D0
 
     cs_outer = _cs(_rounded_rect_pts(outer_w, outer_h, r))
-    cs_inner = _cs(_rounded_rect_pts(nw_inner, nh_inner, r))
+    cs_inner = _cs(_rounded_rect_pts(nw_inner, nh_inner, r, straight_sides=straight_sides))
     cs_mid = _cs(_rounded_rect_pts(nw_mid, nh_mid, r))
 
     z = 0.0
@@ -489,6 +491,28 @@ def _make_disabled_cell_cutters(config: GenerateRequest, top_z: float):
     return mf.Manifold.batch_boolean(cutters, mf.OpType.Add)
 
 
+def _rounded_end_cutter(outer_w: float, rim_height: float):
+    """Centred X/Z scoop with a tangent quarter-circle at each lip shoulder.
+
+    The top of the lip is at Z=0. Extrude across the hollow rim only.
+    The curved bottom stays at least 2.4 mm above the pocket surface.
+    """
+    import manifold3d as mf
+
+    depth = min(38.0, rim_height + LIP_D0 + LIP_D1 + LIP_D2 - 2.4)
+    half = min(32.0, (outer_w + 0.5) / 4)
+    shoulder = min(7.0, outer_w / 12, depth / 4)
+    rise = min(half, depth - shoulder - 1.0)
+    # Trace the right side from the bottom centre to just above the lip.
+    edge = [(half * math.sin(t), -depth + rise * (1 - math.cos(t)))
+            for t in np.linspace(0, math.pi / 2, 25)]
+    edge.extend((half + shoulder * (1 - math.cos(t)), shoulder * (math.sin(t) - 1))
+                for t in np.linspace(0, math.pi / 2, 17))
+    edge.append((half + shoulder, 1.0))
+    profile = edge + [(-x, z) for x, z in reversed(edge[1:])]
+    return mf.Manifold.extrude(_cs(np.array(profile)), LIP_D4 + 2).rotate((90, 0, 0))
+
+
 def _add_lip_features(
     body,
     config: GenerateRequest,
@@ -503,6 +527,7 @@ def _add_lip_features(
     ox, oy = origin
     rim_units = (getattr(config, "rim_units", 0) or 0) if config.stacking_lip else 0
     rim_height = rim_units * GF_HEIGHT_UNIT
+    rounded_ends = rim_height > 0 and config.rounded_end_cutouts and not config.partial_bins
     lip_base_z = wall_top_z + rim_height
     rim_inner_w = outer_w - 2 * (LIP_D0 + LIP_D2)
     rim_inner_h = outer_h - 2 * (LIP_D0 + LIP_D2)
@@ -513,7 +538,7 @@ def _add_lip_features(
             _cs(_rounded_rect_pts(outer_w, outer_h, GF_CORNER_R)), rim_height
         )
         inner_solid = mf.Manifold.extrude(
-            _cs(_rounded_rect_pts(rim_inner_w, rim_inner_h, GF_CORNER_R)), rim_height
+            _cs(_rounded_rect_pts(rim_inner_w, rim_inner_h, GF_CORNER_R, straight_sides=rounded_ends)), rim_height
         )
         additions.append((outer_solid - inner_solid).translate((ox, oy, wall_top_z)))
 
@@ -522,7 +547,7 @@ def _add_lip_features(
         notch_depth_below = LIP_D3 + LIP_D4
         cs_wall_lip = _cs(_rounded_rect_pts(outer_w, outer_h, GF_CORNER_R))
         lip_solid = mf.Manifold.extrude(cs_wall_lip, lip_total).translate((ox, oy, lip_base_z))
-        notch = _build_stacking_lip_notch(outer_w, outer_h).translate(
+        notch = _build_stacking_lip_notch(outer_w, outer_h, straight_sides=rounded_ends).translate(
             (ox, oy, lip_base_z - notch_depth_below)
         )
         additions.append(lip_solid - notch)
@@ -535,6 +560,12 @@ def _add_lip_features(
         if len(additions) > 1
         else additions[0]
     )
+    if rounded_ends:
+        top_z = _bin_top_z(config, wall_top_z)
+        cutter = _rounded_end_cutter(outer_w, rim_height)
+        # After rotation the extrusion runs in -Y. Overlap both faces by 1 mm.
+        for y in (outer_h / 2 + 1, -outer_h / 2 + LIP_D4 + 1):
+            lip_geom = lip_geom - cutter.translate((ox, oy + y, top_z))
     return body + lip_geom
 
 
