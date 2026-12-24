@@ -236,3 +236,39 @@ test('typed outline width scales the saved tool and its STL pocket', async ({ pa
   expect(Math.abs(measurement.dimensions_mm[0] - (span(resized.points, 'y') + 2))).toBeLessThan(1)
   expect(Math.abs(measurement.dimensions_mm[1] - 66)).toBeLessThan(1)
 })
+
+test('Fit shape levels a tilted tool and preserves the fitted boundary in the STL', async ({ page }, testInfo) => {
+  await createScannedBin(page, { accurate: false })
+  const binId = page.url().split('/bins/')[1]
+  const bin = await (await page.request.get(`/api/bins/${binId}`)).json()
+  const toolId = bin.placed_tools[0].tool_id
+  const url = `/api/tools/${toolId}`
+  const angle = 4 * Math.PI / 180
+  const points = [[-40, -15], [40, -15], [40, 15], [-40, 15]].map(([x, y]) => ({
+    x: x * Math.cos(angle) - y * Math.sin(angle), y: x * Math.sin(angle) + y * Math.cos(angle),
+  }))
+  expect((await page.request.put(url, { data: { points } })).ok()).toBeTruthy()
+  await page.goto(`/tools/${toolId}`)
+  await page.getByRole('button', { name: 'Fit shape' }).click()
+  await expect(page.getByText('-4.00°')).toBeVisible()
+  await page.getByRole('slider', { name: 'Padding per side' }).fill('0.2')
+  const saved = page.waitForResponse(r => r.url().endsWith(url) && r.request().method() === 'PUT'
+    && r.request().postDataJSON().preserve_outline === true)
+  await page.getByRole('button', { name: 'Apply fit' }).click()
+  expect((await saved).ok()).toBeTruthy()
+  const tool = await (await page.request.get(url)).json()
+  expect(tool.smoothed).toBe(false)
+  expect(tool.preserve_outline).toBe(true)
+  expect(tool.points.length).toBeGreaterThan(8)
+  const span = (key: 'x' | 'y') => {
+    const coords = tool.points.map((p: Record<string, number>) => p[key])
+    return Math.max(...coords) - Math.min(...coords)
+  }
+  expect(span('x') - span('y')).toBeCloseTo(50)
+  expect(span('y')).toBeGreaterThan(30.4)
+  await page.goto(`/bins/${binId}`)
+  const measurement = await downloadPocket(page, testInfo, 'fitted-tool')
+  expect(measurement.dimensions_mm[0]).toBeCloseTo(span('y') + 2, 1)
+  expect(measurement.dimensions_mm[1]).toBeCloseTo(span('x') + 2, 1)
+  expect(measurement.minimum_clearance_mm).toBeGreaterThan(1.15)
+})

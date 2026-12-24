@@ -206,6 +206,7 @@ export interface Tool {
   finger_holes: FingerHole[]
   interior_rings: Point[][]
   smoothed: boolean
+  preserve_outline?: boolean
   smooth_level: number
   source_session_id: string | null
   image_context: ToolImageContext | null

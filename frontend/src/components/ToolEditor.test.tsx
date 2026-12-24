@@ -425,3 +425,54 @@ describe('ToolEditor outline size', () => {
     expect(span(editor.latest.points, 'y')).toBeCloseTo(1, 9)
   })
 })
+
+describe('Fit shape', () => {
+  afterEach(cleanup)
+
+  it('previews without saving, then applies and undoes an aligned shape, photo, cutout and ring together', () => {
+    const trace = [{ x: -20, y: -6 }, { x: 20, y: -4 }, { x: 20, y: 6 }, { x: -20, y: 4 }]
+    const holes = [{ id: 'h', x: 10, y: 0, radius: 1, rotation: 0 }]
+    const rings = [[{ x: 4, y: 0 }, { x: 5, y: 1 }, { x: 4, y: 1 }]]
+    const transform: AffineMatrix = [1, 0, 0, 1, 10, 0]
+    const onPointsChange = vi.fn(), onImageTransformChange = vi.fn()
+    const onFingerHolesChange = vi.fn(), onInteriorRingsChange = vi.fn()
+    function Editor() {
+      const [smooth, setSmooth] = useState(true)
+      const [preserve, setPreserve] = useState(false)
+      return <ToolEditor points={trace} fingerHoles={holes} interiorRings={rings} smoothLevel={.5}
+        sourceImageContext={{ image_url: '/test.jpg', image_width: 100, image_height: 100, origin_x_mm: 0, origin_y_mm: 0, scale_factor: 1, transform }}
+        onPointsChange={onPointsChange} onImageTransformChange={onImageTransformChange}
+        onFingerHolesChange={onFingerHolesChange} onInteriorRingsChange={onInteriorRingsChange}
+        smoothed={smooth} onSmoothedChange={setSmooth} onSmoothLevelChange={() => {}}
+        preserveOutline={preserve} onPreserveOutlineChange={setPreserve} />
+    }
+    const { container } = render(<Editor />)
+    const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+    click('Fit shape')
+    expect(container.querySelectorAll('circle.cursor-move')).toHaveLength(0)
+    fireEvent.change(screen.getByLabelText('Corner radius'), { target: { value: '0' } })
+    click('Cancel')
+    expect(onPointsChange).not.toHaveBeenCalled()
+    expect(onImageTransformChange).not.toHaveBeenCalled()
+    click('Fit shape')
+    click('Apply fit')
+    const fit = onPointsChange.mock.calls[0][0]
+    expect(fit.length).toBeGreaterThan(8)
+    const photo = onImageTransformChange.mock.calls[0][0]
+    const hole = onFingerHolesChange.mock.calls[0][0][0]
+    expect(hole.rotation).toBeCloseTo(-2.862)
+    expect(hole.x).toBeCloseTo(photo[4])
+    expect(hole.y).toBeCloseTo(photo[5])
+    expect(onInteriorRingsChange.mock.calls[0][0][0][0].y).toBeCloseTo(hole.y * .4)
+    expect(screen.getByText('Output: Accurate')).toBeTruthy()
+    click('Undo (Ctrl+Z)')
+    expect(onPointsChange).toHaveBeenLastCalledWith(trace)
+    expect(onImageTransformChange).toHaveBeenLastCalledWith(transform)
+    expect(onFingerHolesChange).toHaveBeenLastCalledWith(holes)
+    expect(onInteriorRingsChange).toHaveBeenLastCalledWith(rings)
+    expect(screen.getByText('Output: Smooth')).toBeTruthy()
+    click('Redo (Ctrl+Shift+Z)')
+    expect(onPointsChange).toHaveBeenLastCalledWith(fit)
+    expect(screen.getByText('Output: Accurate')).toBeTruthy()
+  })
+})

@@ -126,6 +126,7 @@ interface Props {
   flipAll: (axis: 'horizontal' | 'vertical') => void
   outlineSize: { width: number; height: number }
   scaleAll: (factor: number) => void
+  onFit: () => void
   onAutoRotate?: () => void
   autoRotating?: boolean
   hasInteriorRings: boolean
@@ -141,7 +142,7 @@ export function ToolEditorToolbar({
   cutoutOpen, setCutoutOpen,
   isCutoutMode, cutoutModeIcon, cutoutModeLabel,
   selection, selectedHole, handleDeleteHole,
-  displayPointsCount, rotateAll, flipAll, outlineSize, scaleAll, onAutoRotate, autoRotating, hasInteriorRings,
+  displayPointsCount, rotateAll, flipAll, outlineSize, scaleAll, onFit, onAutoRotate, autoRotating, hasInteriorRings,
 }: Props) {
   return (
     <>
@@ -276,6 +277,15 @@ export function ToolEditorToolbar({
               Auto
             </button>
           )}
+          <button
+            onClick={onFit}
+            disabled={mirrorMode || autoRotating || displayPointsCount < 3}
+            className="px-2 py-1 rounded-[7px] text-[11px] flex items-center gap-1 hover:bg-border/50 text-text-secondary disabled:opacity-40"
+            title={mirrorMode ? 'Turn off Mirror before fitting' : 'Fit a rectangle around this trace'}
+          >
+            <RectangleHorizontal className="w-3.5 h-3.5" />
+            Fit shape
+          </button>
         </div>
 
         <SizeFields width={outlineSize.width} height={outlineSize.height} scaleAll={scaleAll} />

@@ -240,12 +240,19 @@ class PolygonScaler:
         clearance_mm: float,
         smoothed: bool,
         smooth_level: float = 0.5,
+        preserve_outline: bool = False,
     ) -> ScaledPolygon:
         """cutout pipeline: smooth or simplify first, clearance last.
         vertex reduction erodes the outline by up to its tolerance; applied
         before buffering that erosion can never eat into the clearance, and
         the printed pocket is exactly the previewed shape grown by clearance."""
-        shape = self.smooth(polygon, level=smooth_level) if smoothed else self.simplify(polygon)
+        if smoothed:
+            shape = self.smooth(polygon, level=smooth_level)
+        elif preserve_outline:
+            # Re-simplifying fitted arcs can cut into the source trace.
+            shape = polygon
+        else:
+            shape = self.simplify(polygon)
         return self.add_clearance(shape, clearance_mm)
 
     def compute_bounding_box(

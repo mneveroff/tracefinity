@@ -414,6 +414,7 @@ class Tool(BaseModel):
     finger_holes: list[FingerHole] = []  # mm, relative to tool origin
     interior_rings: list[list[Point]] = []  # mm, centered at (0,0)
     smoothed: bool = True
+    preserve_outline: bool = False  # fitted vertices already describe the finished boundary
     smooth_level: float = 0.5
     source_session_id: str | None = None
     source_polygon_id: str | None = None
@@ -461,6 +462,7 @@ class ToolUpdateRequest(BaseModel):
     finger_holes: list[FingerHole] | None = None
     interior_rings: list[list[Point]] | None = None
     smoothed: bool | None = None
+    preserve_outline: bool | None = None
     smooth_level: float | None = None
     source_image_transform: list[float] | None = None
     category: str | None = None

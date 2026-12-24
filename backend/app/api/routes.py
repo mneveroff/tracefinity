@@ -1658,6 +1658,8 @@ async def update_tool(request: Request, tool_id: str, req: ToolUpdateRequest, us
         tool.interior_rings = req.interior_rings
     if req.smoothed is not None:
         tool.smoothed = req.smoothed
+    if req.preserve_outline is not None:
+        tool.preserve_outline = req.preserve_outline
     if req.smooth_level is not None:
         tool.smooth_level = req.smooth_level
     if req.source_image_transform is not None:
@@ -1710,10 +1712,9 @@ async def download_tool_svg(request: Request, tool_id: str, user_id: str = Depen
     fholes = [ScaledFingerHole.from_finger_hole(fh) for fh in tool.finger_holes]
     sp = ScaledPolygon(tool.id, points_mm, tool.name, fholes, interior_rings_mm)
 
-    if tool.smoothed:
-        sp = polygon_scaler.smooth(sp, level=tool.smooth_level)
-    else:
-        sp = polygon_scaler.simplify(sp)
+    sp = polygon_scaler.prepare_for_generation(
+        sp, 0, tool.smoothed, tool.smooth_level, preserve_outline=tool.preserve_outline,
+    )
 
     xs = [p[0] for p in sp.points_mm]
     ys = [p[1] for p in sp.points_mm]
@@ -2312,6 +2313,7 @@ def _generate_bin_stl(bin_id: str, user_id: str, user_tools: ToolStore, user_bin
         src = user_tools.get(pt.tool_id)
         smoothed_flags[pt.tool_id] = {
             "smoothed": src.smoothed if src else False,
+            "preserve_outline": bool(src and src.preserve_outline),
             "smooth_level": src.smooth_level if src else 0.5,
         }
     input_data = {
@@ -2336,6 +2338,7 @@ def _generate_bin_stl(bin_id: str, user_id: str, user_tools: ToolStore, user_bin
             sp,
             bc.cutout_clearance,
             smoothed=bool(source_tool and source_tool.smoothed),
+            preserve_outline=bool(source_tool and source_tool.preserve_outline),
             smooth_level=source_tool.smooth_level if source_tool else 0.5,
         )
         scaled.append(sp)

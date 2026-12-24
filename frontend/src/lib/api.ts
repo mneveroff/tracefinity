@@ -292,6 +292,7 @@ export async function updateTool(
     finger_holes?: import('@/types').FingerHole[]
     interior_rings?: Point[][]
     smoothed?: boolean
+    preserve_outline?: boolean
     smooth_level?: number
     source_image_transform?: import('@/types').AffineMatrix
     category?: string | null
