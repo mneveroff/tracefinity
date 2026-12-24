@@ -105,8 +105,7 @@ Bed splitting uses the **full** `grid_x` / `grid_y` footprint when connect mode 
 
 ### Text labels
 
-Labels are generated on a single floor chosen from the label centre (`wall_top_z` or
-`cutout_floor_z`, depending on whether the centre is inside a tool polygon).
+Each label sits on the surface at its centre. Inside a pocket the label follows the tool depth override. Where pockets overlap, the deepest pocket sets the floor. Outside the pockets the label sits at the wall top.
 When partial bins disable a cell, labels in that cell are skipped entirely.
 
 ## Base geometry (per cell, reverse-engineered from gridfinity-build123d)
