@@ -46,3 +46,17 @@ describe('bin depth controls', () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ height_units: 2, cutout_depth: 5 }))
   })
 })
+
+it('offers rounded ends only on a full raised rim and keeps pocket settings', () => {
+  const onChange = vi.fn()
+  const label = 'Rounded end cutouts'
+  const { rerender } = render(<BinConfigurator config={FACTORY_BIN_CONFIG} onChange={onChange} />)
+  expect(screen.queryByText(label)).toBeNull()
+  const raised = { ...FACTORY_BIN_CONFIG, rim_units: 6 }
+  rerender(<BinConfigurator config={raised} onChange={onChange} />)
+  const toggle = screen.getByRole('button', { name: label, pressed: false })
+  fireEvent.click(toggle)
+  expect(onChange).toHaveBeenCalledWith({ ...raised, rounded_end_cutouts: true })
+  rerender(<BinConfigurator config={{ ...raised, partial_bins: true }} onChange={onChange} />)
+  expect(screen.queryByText(label)).toBeNull()
+})

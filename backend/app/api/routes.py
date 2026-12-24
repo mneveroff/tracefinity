@@ -2350,6 +2350,7 @@ def _generate_bin_stl(bin_id: str, user_id: str, user_tools: ToolStore, user_bin
         magnet_corners_only=bc.magnet_corners_only,
         stacking_lip=bc.stacking_lip,
         rim_units=bc.rim_units,
+        rounded_end_cutouts=bc.rounded_end_cutouts,
         wall_thickness=bc.wall_thickness,
         cutout_depth=bc.cutout_depth,
         cutout_clearance=bc.cutout_clearance,

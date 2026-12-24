@@ -45,6 +45,8 @@ function Toggle({ checked, onChange, label, help, disabled }: { checked: boolean
       <button
         type="button"
         disabled={disabled}
+        aria-label={label}
+        aria-pressed={checked}
         onClick={() => onChange(!checked)}
         className={`relative inline-flex h-5 w-9 items-center rounded transition-colors ${
           checked ? 'bg-accent' : 'bg-elevated'
@@ -336,6 +338,14 @@ export function BinConfigurator({ config, onChange, autoSize, onAutoSizeChange }
               unit="u"
               onChange={(v) => update({ rim_units: v })}
             />
+            {config.rim_units > 0 && !config.partial_bins && (
+              <Toggle
+                checked={config.rounded_end_cutouts}
+                onChange={(v) => update({ rounded_end_cutouts: v })}
+                label="Rounded end cutouts"
+                help="Open the front and back of the raised rim for access. Rounded shoulders lead into the lip. Keep the corners and side rails for stacking."
+              />
+            )}
           </div>
         )}
         <Toggle

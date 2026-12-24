@@ -177,6 +177,7 @@ export interface BinDefaults {
   magnet_corners_only: boolean
   stacking_lip: boolean
   rim_units: number
+  rounded_end_cutouts: boolean
   wall_thickness: number
   cutout_depth: number
   cutout_clearance: number
