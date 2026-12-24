@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 from app.constants import GF_GRID
 
 # Bump when geometry changes so saved previews and exports regenerate.
-STL_GEOMETRY_VERSION = 4
+STL_GEOMETRY_VERSION = 5
 
 GF_HALF_GRID = GF_GRID / 2  # 21mm
 GF_HEIGHT_UNIT = 7.0
@@ -1217,28 +1217,13 @@ def _text_to_cross_section(text: str, font_size_mm: float):
     return cs if cs.area() > 0 else None
 
 
-def _point_in_polygon(px: float, py: float, pts: list) -> bool:
-    """ray-casting point-in-polygon test"""
-    n = len(pts)
-    inside = False
-    j = n - 1
-    for i in range(n):
-        xi, yi = pts[i]["x"], pts[i]["y"]
-        xj, yj = pts[j]["x"], pts[j]["y"]
-        if ((yi > py) != (yj > py)) and (px < (xj - xi) * (py - yi) / (yj - yi) + xi):
-            inside = not inside
-        j = i
-    return inside
-
-
 def _make_text_labels(
     config: GenerateRequest,
     wall_top_z: float,
-    emboss_only: bool,
     offset_x: float,
     offset_y: float,
-    pocket_depth: float = 0,
-    polygons: list[ScaledPolygon] | None = None,
+    max_depth: float,
+    polygons: list[ScaledPolygon],
 ):
     """Build manifold solids for text labels. Returns (recessed_cutter, embossed_body).
 
@@ -1246,11 +1231,14 @@ def _make_text_labels(
     surface sit at wall_top_z.
     """
     import manifold3d as mf
+    from shapely.geometry import Point, Polygon
 
     recessed = []
     embossed = []
-    cutout_floor_z = wall_top_z - pocket_depth
-    polys = polygons or []
+    pockets = [
+        (Polygon(p.points_mm, p.interior_rings_mm), _resolve_pocket_depth(p.depth_override, config, max_depth))
+        for p in polygons if len(p.points_mm) >= 3
+    ]
 
     for tl in (config.text_labels or []):
         if not _label_in_enabled_cell(config, tl.x, tl.y):
@@ -1264,11 +1252,10 @@ def _make_text_labels(
             lx = tl.x + offset_x
             ly = -(tl.y + offset_y)
 
-            in_cutout = any(
-                _point_in_polygon(tl.x, tl.y, p.get("points", []))
-                for p in polys
-            )
-            base_z = cutout_floor_z if in_cutout else wall_top_z
+            # At overlaps the deepest cutter determines the exposed floor.
+            centre = Point(tl.x, tl.y)
+            depth = max((d for shape, d in pockets if shape.covers(centre)), default=0.0)
+            base_z = wall_top_z - depth
 
             if tl.emboss:
                 solid = (
@@ -1281,7 +1268,7 @@ def _make_text_labels(
                 cutter = (
                     mf.Manifold.extrude(cs, tl.depth + 0.01)
                     .rotate((0.0, 0.0, -tl.rotation))
-                    .translate((lx, ly, base_z - tl.depth - 0.01))
+                    .translate((lx, ly, base_z - tl.depth))
                 )
                 recessed.append(cutter)
         except Exception as e:
@@ -1419,16 +1406,9 @@ class ManifoldSTLGenerator:
         if config.magnets and not config.half_grid_base:
             cutters.append(_make_magnet_holes(config))
 
-        pocket_depth = 5
+        # Retain the base and 2 mm of material beneath each pocket.
+        max_depth = wall_top_z - GF_BASE_HEIGHT - 2
         if polygons:
-            floor_z = GF_BASE_HEIGHT
-            # Pockets start at the wall top; the lip and raised rim sit above it.
-            # Retain the base and 2mm of material beneath every pocket.
-            max_depth = wall_top_z - floor_z - 2
-            # Default pocket_depth still tracks the global cutout_depth; per-cutout
-            # overrides are resolved inside the cutter functions.
-            pocket_depth = _resolve_pocket_depth(None, config, max_depth)
-
             t1 = time.monotonic()
             cutouts = _make_polygon_cutouts(polygons, config, wall_top_z, max_depth, offset_x, offset_y)
             if cutouts:
@@ -1456,19 +1436,8 @@ class ManifoldSTLGenerator:
         text_body = None
         if config.text_labels:
             t1 = time.monotonic()
-            poly_dicts = (
-                [{"points": [{"x": p[0], "y": p[1]} for p in pg.points_mm]} for pg in polygons]
-                if polygons
-                else []
-            )
             recessed, embossed = _make_text_labels(
-                config,
-                wall_top_z,
-                False,
-                offset_x,
-                offset_y,
-                pocket_depth,
-                polygons=poly_dicts,
+                config, wall_top_z, offset_x, offset_y, max_depth, polygons or [],
             )
             if recessed:
                 cutters.append(recessed)
