@@ -48,6 +48,12 @@ Enabled by default. The grid automatically expands or contracts to fit all place
 
 Click **Recentre** in the toolbar to move all placed tools to the centre of the bin.
 
+## Auto-align
+
+Deselect the tools and choose **Auto-align** to centre two or more tools in evenly spaced rows and columns. The editor tries complete rectangular grids in the current bin and chooses the one that moves the tools least. It allows for the wall, lip, clearance, chamfer and attached cutouts. Tools keep their size and rotation. Text labels stay in place.
+
+Choose **Undo align** immediately to restore the previous positions. If no grid fits, the editor keeps the original layout. Auto-align is unavailable for partial bins.
+
 ## 3D preview
 
 The right panel shows a live 3D preview that regenerates whenever the layout or configuration changes. Controls:

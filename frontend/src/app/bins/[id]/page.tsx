@@ -590,6 +590,8 @@ export default function BinPage() {
                 partialBins={config.partial_bins}
                 partialBinsValues={config.partial_bins_values}
                 wallThickness={config.wall_thickness}
+                fitMargin={fitMargin + 2 * config.cutout_chamfer}
+                pocketPadding={config.cutout_clearance + config.cutout_chamfer}
                 defaultCutoutDepth={config.cutout_depth}
                 maxCutoutDepth={calcMaxCutoutDepth(config.height_units)}
                 halfGridBase={config.half_grid_base}

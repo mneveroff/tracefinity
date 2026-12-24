@@ -4,6 +4,8 @@ import { useState, useRef, useCallback, useEffect } from 'react'
 import type { PlacedTool, TextLabel } from '@/types'
 import { snapToGrid as snapToGridUtil } from '@/lib/svg'
 import { GRID_UNIT, DISPLAY_SCALE, SNAP_GRID } from '@/lib/constants'
+import { AutoAlign } from '@/components/AutoAlign'
+import { translateTool } from '@/lib/alignTools'
 import { BinEditorToolbar } from '@/components/BinEditorToolbar'
 import { BinEditorCanvas } from '@/components/BinEditorCanvas'
 
@@ -17,6 +19,8 @@ interface Props {
   partialBins: boolean
   partialBinsValues: boolean[]
   wallThickness: number
+  fitMargin: number
+  pocketPadding: number
   defaultCutoutDepth: number
   maxCutoutDepth: number
   halfGridBase?: boolean
@@ -53,6 +57,8 @@ export function BinEditor({
   partialBins,
   partialBinsValues,
   wallThickness,
+  fitMargin,
+  pocketPadding,
   defaultCutoutDepth,
   maxCutoutDepth,
   halfGridBase,
@@ -121,14 +127,7 @@ export function BinEditor({
     const dx = targetCenterX - currentCenterX
     const dy = targetCenterY - currentCenterY
 
-    const updated = placedTools.map(tool => ({
-      ...tool,
-      points: tool.points.map(p => ({ x: p.x + dx, y: p.y + dy })),
-      finger_holes: tool.finger_holes.map(fh => ({ ...fh, x: fh.x + dx, y: fh.y + dy })),
-      interior_rings: (tool.interior_rings ?? []).map(ring =>
-        ring.map(p => ({ x: p.x + dx, y: p.y + dy }))
-      ),
-    }))
+    const updated = placedTools.map(tool => translateTool(tool, dx, dy))
     onPlacedToolsChange(updated)
   }, [getAllBounds, binWidthMm, binHeightMm, placedTools, onPlacedToolsChange])
 
@@ -512,7 +511,7 @@ export function BinEditor({
   return (
     <div className="h-full w-full relative">
       {/* floating toolbar */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 glass-toolbar px-1.5 py-1 flex items-center gap-0.5">
+      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 glass-toolbar px-1.5 py-1 flex items-center gap-0.5 w-max max-w-full flex-wrap justify-center">
         <BinEditorToolbar
           activeTool={activeTool}
           setActiveTool={setActiveTool}
@@ -538,6 +537,18 @@ export function BinEditor({
           onSetCutoutDepthOverride={setCutoutDepthOverride}
           onSetHoleDepthOverride={setHoleDepthOverride}
         />
+        {!selection && activeTool === 'select' && !partialBins && placedTools.length >= 2 && (
+          <AutoAlign
+            key={[binWidthMm, binHeightMm, fitMargin, pocketPadding, wallThickness].join('-')}
+            tools={placedTools}
+            onChange={onPlacedToolsChange}
+            width={binWidthMm}
+            height={binHeightMm}
+            margin={fitMargin}
+            padding={pocketPadding}
+            wall={wallThickness}
+          />
+        )}
       </div>
       <BinEditorCanvas
         svgRef={svgRef}
